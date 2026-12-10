@@ -1,0 +1,44 @@
+[project]
+name = "nba-history-sim"
+version = "0.1.0"
+description = "NBA DraftKings Classic slate simulator driven by with/without box-score history"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "numpy>=2.3",
+    "pandas>=3.0",
+    "scipy>=1.16",
+    "pydantic>=2.12",
+]
+
+[project.scripts]
+hist-run-slate = "run_slate:main"
+hist-splits = "splits:main"
+hist-backtest = "backtest:main"
+hist-fetch-lines = "fetch_lines:main"
+
+[dependency-groups]
+notebook = ["ipykernel>=6.29"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.uv]
+default-groups = []
+
+[tool.ruff]
+line-length = 240
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "I", "SIM", "NPY"]
+ignore = ["E501", "SIM108", "B905"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["nba_hist"]
+py-modules = ["run_slate", "splits", "backtest", "fetch_lines"]
