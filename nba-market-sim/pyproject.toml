@@ -1,0 +1,32 @@
+[project]
+name = "nba-market-sim"
+version = "0.1.0"
+description = "Market-based NBA DraftKings Classic slate simulator and GPP portfolio builder"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scipy>=1.13",
+    "pydantic>=2.7",
+]
+
+[project.scripts]
+nba-run-slate = "run_slate:main"
+nba-fetch-props = "fetch_props:main"
+nba-fetch-history = "fetch_history:main"
+nba-backtest = "backtest:main"
+
+[dependency-groups]
+notebook = ["ipykernel>=6.29"]
+
+[tool.uv]
+default-groups = []
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["nba_sim"]
+py-modules = ["run_slate", "fetch_props", "fetch_history", "backtest"]
