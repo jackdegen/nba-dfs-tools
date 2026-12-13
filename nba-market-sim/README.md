@@ -15,6 +15,7 @@ Commands run through `uv run`, which keeps `.venv` in step with `uv.lock` first:
     uv run nba-run-slate ...        # same as python run_slate.py
     uv run nba-fetch-history ...    # same as python fetch_history.py
     uv run nba-backtest ...         # same as python backtest.py
+    uv run nba-late-swap ...        # same as python late_swap.py
 
 `uv run python run_slate.py ...` also works. Run from this folder: inputs and outputs (`DKSalaries.csv`, `props_live.csv`, `out/`, `data/`) are relative to the working directory. From elsewhere in the repo, `uv run --project nba-market-sim nba-run-slate ...` uses this project's environment, but files still resolve against where you are.
 
@@ -208,6 +209,44 @@ Point `--salaries` at a DraftKings Showdown export and the run switches to Showd
         --contest-size 50000 --top 20 --workers 15 \
         --sims 40000 --opt-sims 10000 --search-sims 20000 --eval-sims 40000 --audit-sims 80000 \
         --field 12000 --improve 200 --pool-size 6000
+
+## Late swap (`late_swap.py`, `nba_sim/lateswap.py`)
+
+After the first games tip, DraftKings lets you change players in games that haven't started. `nba-late-swap` re-fills every entry's open slots so that the portfolio as a whole does best, given what has already happened. Classic only: a Showdown slate is a single game, so everything locks at once.
+
+**What you need, all downloaded after the first tip:**
+- `DKEntries.csv`: Upcoming > the contest > Edit Entries > Export. It holds your entry IDs and current lineups.
+- A fresh `DKSalaries.csv` for the same contest, so injury news (OUT tags) is current. Re-run `fetch_props.py` too if lines for the late games have moved.
+- Optional, but it makes late swap much sharper: the contest standings export (the contest page's export link; the CSV or the zip DraftKings gives).
+
+    uv run nba-late-swap --entries DKEntries.csv --standings contest-standings-198005552.zip \
+        --salaries DKSalaries.csv --props props_live.csv --lines lines_live.json --props-only \
+        --boxscores 2025-boxscores.csv 2026-boxscores.csv --workers 15 \
+        --sims 30000 --search-sims 12000 --eval-sims 30000 --audit-sims 40000 --field 12000
+
+**What it does.**
+- **Which games have started.** Games come from the `(LOCKED)` marks in the entries file, the players the standings reveal and `--now` (Eastern, e.g. `--now 7:45PM`). With none of these it uses this machine's clock and logs the time it used; pass `--now` if the clock is off.
+- **Live scores.** The standings list each drafted player's fantasy points so far. Minutes left in each started game are solved exactly from the standings' `TimeRemaining` column: each entry's value is the sum of its players' minutes left, and thousands of entries pin down every game. On the real 11/13 export (mid-slate, every game in progress) the solved minutes reproduced all 8,000 sampled entries' `TimeRemaining` to within 0.07 minutes. Without standings, minutes left come from the clock (a game takes about 140 real minutes), and `--game-left DEN=12` overrides any game.
+- **Conditioned simulations.** A started player finishes at `live + max(r·mean + sqrt(r)·(draw − mean), 0)`, where `r` is the share of his game left. The rest of his game is worth `r` of his projection, and its spread shrinks with the square root of the time left. Correlations with teammates and the opponent are kept. Players in late games are simulated as before. Questionable players whose game tips within `--q-window` minutes of the next tip are ruled out in `--q-scratch` of draws.
+- **The field.** With standings, the field is the real opponents (up to `--field`, chosen at random, your own entries left out). Their players in started games are known exactly. DraftKings hides the rest as `LOCKED` until tip, so those are filled the way the simulated field is built: the best fit for each opponent's open slots and salary left, on noisy pre-game projections (`--field-noise`, `--casual-share`, `--casual-noise`). The contest size defaults to the standings' entry count. Without standings, the usual simulated field is used.
+- **Candidates.** Entries sharing the same locked players and open slots form a group. For each group, `--swap-solves` (default 400) fills are solved, half optimal in single draws and half in blends of a draw with the mean. Each fill is an exact MILP over the open slots, the salary left, and only players in unstarted games who aren't OUT. The group's current lineups are always candidates too. Each group keeps its best `--swap-pool` (default 150), split between expected payout and top-0.1% rate.
+- **Selection.**
+  - The objective is the same coverage objective as the main run (`--diversity`), but each entry may only take a candidate built on its own locked players.
+  - Picks are made greedily, then refined with exchange passes that re-choose each entry given all the others.
+  - `--cap-exposure`, `--cap-pair` and `--max-player` count every entry's open players and any pair that includes one. Locked players are settled and never limited.
+  - `--min-player` is not applied.
+- **Audit.** The new lineups and your current ones are scored on fresh draws. The log reports both ROIs and the gain with its paired standard error. A gain within about 2 se means nothing important changed.
+
+**Outputs** in `--out`:
+- `DKEntries_lateswap.csv`: upload this (Edit Entries > Upload). It has one player ID per slot, with locked players where they were. Only the swapped contest is written; other contests in the entries file are left alone.
+- `lateswap.csv`: one row per entry. Each slot shows `before -> after`, followed by the number of locked and changed slots and the audit numbers for keeping vs swapping (`keep_ev`, `swap_ev`, `keep_top1`, ...).
+- `lateswap_exposure.csv`: open players' entry counts before and after, plus their ownership in the field.
+- `lateswap.json`: started games, minutes left, contest size, and both audits.
+
+**Tests** (11/20 slate, 7:50 PM: four games started, two open, 4,000-opponent standings export):
+- Every uploaded lineup was legal: locked players unmoved, only unstarted players added, no OUT players, slots eligible, salary under the cap.
+- A player ruled OUT in 4 entries was swapped out of all 4, for a gain of +40.7% ± 1.8% ROI.
+- With no news, 4 entries changed, for a gain of +1.3% ± 1.5%: within noise.
 
 ## Lineup construction (`--method contest`)
 

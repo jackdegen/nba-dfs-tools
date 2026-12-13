@@ -320,6 +320,21 @@ def player_limits(specs: list[str] | None, players: pd.DataFrame, flag: str) -> 
     return out
 
 
+def market_engine(cfg: SimConfig, pool: SlatePool) -> tuple[SlateEngine, SimResult, VolatilityModel, pd.DataFrame]:
+    """Calibrated simulation engine for the pool, its first ``cfg.n_sims`` draws, the volatility model and the fitted marginals.
+
+    Market means are corrected by projection level (``apply_mean_bias``), spreads and
+    skew come from the calibrated volatility model, and the engine adds team/game
+    dependence, blowouts and overtime.
+    """
+    vol = build_volatility(pool.history, pool.box_raw)
+    players_in = apply_mean_bias(pool.players, vol)
+    eng = SlateEngine(cfg, players_in, pool.lines, vol.script)
+    base = players_in["mean_fp_linear"].to_numpy()
+    cal = eng.fit_marginals(vol.target_sd(base, players_in["key"]), vol.skew(base))
+    return eng, eng.run(), vol, cal
+
+
 def run_portfolio(cfg: SimConfig, pool: SlatePool, args: argparse.Namespace) -> tuple[pd.DataFrame, pd.DataFrame, SimResult, dict[str, object], VolatilityModel, PayoutCurve]:
     """Market sims, a realistic field, and a portfolio chosen to cover winning scenarios.
 
@@ -339,13 +354,7 @@ def run_portfolio(cfg: SimConfig, pool: SlatePool, args: argparse.Namespace) -> 
        scored on a third set of draws, so the reported numbers are not flattered by the
        selection.
     """
-    box = pool.box_raw
-    vol = build_volatility(pool.history, box)
-    players_in = apply_mean_bias(pool.players, vol)
-    eng = SlateEngine(cfg, players_in, pool.lines, vol.script)
-    base = players_in["mean_fp_linear"].to_numpy()
-    cal = eng.fit_marginals(vol.target_sd(base, players_in["key"]), vol.skew(base))
-    res = eng.run()
+    eng, res, vol, cal = market_engine(cfg, pool)
     q = capped_questionable(res.players, args) if args.q_scratch > 0 else np.zeros(len(res.players), dtype=bool)
     if q.any():
         logger.info(f"questionable in the first window, ruled out in {args.q_scratch:.0%} of draws: {', '.join(res.players.loc[q, 'Name'])}")
@@ -450,8 +459,8 @@ def run_portfolio(cfg: SimConfig, pool: SlatePool, args: argparse.Namespace) -> 
     return lineups, players, res, used, vol, payout
 
 
-def build_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Command-line options."""
+def build_parser() -> argparse.ArgumentParser:
+    """Command-line options shared by the slate run and late swap."""
     ap = argparse.ArgumentParser(description="Market-based NBA DK Classic slate simulator")
     ap.add_argument("--salaries", type=Path, default=Path("DKSalaries.csv"))
     ap.add_argument("--props", type=Path, default=Path("props.csv"))
@@ -507,7 +516,12 @@ def build_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--full-diagnostics", action="store_true", help="also fit per-stat dispersion for diagnostics.json (about a minute; not used by the run)")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--seed", type=int, default=20261104)
-    return ap.parse_args(argv)
+    return ap
+
+
+def build_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parsed command-line options."""
+    return build_parser().parse_args(argv)
 
 
 def log_pairs(lineups: pd.DataFrame, top: int = 5) -> None:
@@ -576,10 +590,15 @@ def log_unpriced(players: pd.DataFrame, exposure: pd.DataFrame, rules: Portfolio
     logger.info(f"unpriced players (props weight < {rules.unpriced_weight}, {cap}): {detail}")
 
 
+def sim_config(args: argparse.Namespace) -> SimConfig:
+    """Run settings from the command-line options."""
+    box = args.boxscores[0] if args.boxscores is not None and len(args.boxscores) == 1 else args.boxscores
+    return SimConfig(salaries_path=args.salaries, props_path=args.props, boxscores_path=box, out_dir=args.out, n_sims=args.sims, n_opt_sims=args.opt_sims, workers=args.workers, seed=args.seed, fill=FillConfig(props_only=args.props_only, require_line=args.require_line))
+
+
 def run(args: argparse.Namespace) -> pd.DataFrame:
     """Run the slate and write every output; returns the selected lineups."""
-    box = args.boxscores[0] if args.boxscores is not None and len(args.boxscores) == 1 else args.boxscores
-    cfg = SimConfig(salaries_path=args.salaries, props_path=args.props, boxscores_path=box, out_dir=args.out, n_sims=args.sims, n_opt_sims=args.opt_sims, workers=args.workers, seed=args.seed, fill=FillConfig(props_only=args.props_only, require_line=args.require_line))
+    cfg = sim_config(args)
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     pool = SlatePool(cfg, slate_lines(args.lines)).build()
     rules = PortfolioRules(args.top, args.max_exposure, args.max_cheap_exposure, args.cheap_salary, args.max_overlap, max_cheap_per_lineup=args.max_cheap_per_lineup, max_unpriced_exposure=args.max_unpriced_exposure, unpriced_weight=args.unpriced_weight, max_pair_exposure=args.max_pair_exposure, max_q_exposure=args.max_q_exposure, max_game_players=args.max_game_players, joint=not args.greedy_select, joint_pool=args.select_pool, joint_seconds=args.select_seconds)

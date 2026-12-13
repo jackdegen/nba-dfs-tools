@@ -16,6 +16,7 @@ nba-run-slate = "run_slate:main"
 nba-fetch-props = "fetch_props:main"
 nba-fetch-history = "fetch_history:main"
 nba-backtest = "backtest:main"
+nba-late-swap = "late_swap:main"
 
 [dependency-groups]
 notebook = ["ipykernel>=6.29"]
@@ -29,4 +30,4 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["nba_sim"]
-py-modules = ["run_slate", "fetch_props", "fetch_history", "backtest"]
+py-modules = ["run_slate", "fetch_props", "fetch_history", "backtest", "late_swap"]
