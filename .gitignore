@@ -6,6 +6,10 @@ __pycache__/
 # Outputs
 out/
 
+# DraftKings files
+*/DKEntries.csv
+*/DKSalaries/csv
+
 *.zip
 
 # C extensions
