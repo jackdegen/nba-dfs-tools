@@ -6,6 +6,9 @@ __pycache__/
 # Outputs
 out/
 
+# Boxscores
+*-boxscores.csv
+
 # DraftKings files
 */DKEntries.csv
 */DKSalaries.csv
