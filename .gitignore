@@ -10,6 +10,11 @@ out/
 */DKEntries.csv
 */DKSalaries.csv
 
+# Live betting files
+*/props_api_history.csv
+*/lines_live.json
+*/props_live.csv
+
 *.zip
 
 # C extensions
