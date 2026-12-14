@@ -134,12 +134,12 @@ Every command runs through `uv run`, which keeps `.venv` in step with the lock f
 
 ### Recipes
 
-**Large-field flagship (e.g., 150,000 entries, 50 lineups).**
+**Large-field flagship (e.g., 150,000 entries, 150 lineups).**
 ```bash
 uv run nba-fetch-props --history props_api_history.csv
 uv run nba-run-slate --props props_live.csv --lines lines_live.json --props-only \
     --boxscores 2025-boxscores.csv 2026-boxscores.csv \
-    --contest-size 150000 --top 50 --workers 15 \
+    --contest-size 150000 --top 150 --workers 15 \
     --sims 30000 --opt-sims 8000 --search-sims 12000 --eval-sims 20000 --audit-sims 40000 \
     --field 8000 --improve 200 --pool-size 6000
 ```
